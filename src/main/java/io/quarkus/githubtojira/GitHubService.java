@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
@@ -110,7 +111,52 @@ public class GitHubService {
             return Iterables.iterable("upstream-testing");
         }
 
+        if (isTestCoverage(prFiles)) {
+            return Iterables.iterable("upstream-test-coverage");
+        }
+
         return Iterables.emptyIterable();
+    }
+
+    /**
+     * Detects a localized test-coverage change: at most two changed files, all belonging to the
+     * same extension, with at least one test file and at most one non-test file.
+     */
+    private static boolean isTestCoverage(List<String> prFiles) {
+        if (prFiles.isEmpty() || prFiles.size() > 2) {
+            return false;
+        }
+        // all files must belong to one extension
+        Set<String> extensions = prFiles.stream()
+                .map(GitHubService::extensionOf)
+                .collect(Collectors.toSet());
+        if (extensions.size() != 1 || extensions.contains(null)) {
+            return false;
+        }
+        long testFiles = prFiles.stream().filter(GitHubService::isTestFile).count();
+        // at least one test, at most one non-test
+        return testFiles >= 1 && (prFiles.size() - testFiles) <= 1;
+    }
+
+    /** Derives an extension key, unifying the extensions/ and independent-projects/ trees. */
+    private static String extensionOf(String path) {
+        String p;
+        if (path.startsWith("extensions/")) {
+            p = path.substring("extensions/".length());
+        } else if (path.startsWith("independent-projects/")) {
+            p = path.substring("independent-projects/".length());
+        } else {
+            return null; // outside the extension trees -> not "same extension"
+        }
+        int slash = p.indexOf('/');
+        return slash < 0 ? p : p.substring(0, slash);
+    }
+
+    private static boolean isTestFile(String path) {
+        return path.contains("/src/test/")
+                || path.endsWith("Test.java")
+                || path.endsWith("TestCase.java")
+                || path.endsWith("IT.java");
     }
 
     private static boolean checkLabelsAndPaths(List<String> prLabels, List<String> prFiles, List<String> expectedLabels,
